@@ -1,0 +1,117 @@
+# Emotion Detection AI Configuration
+# This file contains all configuration parameters for emotion detection system
+
+model:
+  # Dataset paths
+  train_dir: "dataset/train"
+  test_dir: "dataset/test"
+  val_dir: null
+  
+  # Model parameters
+  img_size_cnn: [48, 48]
+  img_size_transfer: [96, 96]
+  batch_size_cnn: 64
+  batch_size_transfer: 32
+  
+  # Training parameters
+  epochs_cnn: 50
+  epochs_transfer: 30
+  learning_rate_cnn: 0.001
+  learning_rate_transfer: 0.0001
+  fine_tune_lr: 1.0e-05
+  
+  # Model paths
+  model_dir: "model"
+  results_dir: "results"
+  
+  # Emotion labels (FER2013)
+  emotion_labels:
+    - "angry"
+    - "disgust"
+    - "fear"
+    - "happy"
+    - "neutral"
+    - "sad"
+    - "surprise"
+  
+  # Data augmentation
+  rotation_range: 20
+  width_shift_range: 0.2
+  height_shift_range: 0.2
+  zoom_range: 0.2
+  horizontal_flip: true
+  brightness_range: [0.8, 1.2]
+  shear_range: 0.1
+  
+  # Regularization
+  dropout_rate: 0.25
+  dense_dropout: 0.5
+
+webcam:
+  camera_id: 0
+  fps_target: 30
+  buffer_size: 10
+  min_face_size: [60, 60]
+  scale_factor: 1.1
+  min_neighbors: 5
+  confidence_threshold: 0.5
+  display_size: [640, 480]
+  cascade_path: "haarcascade_frontalface_default.xml"
+
+api:
+  host: "0.0.0.0"
+  port: 8000
+  debug: false
+  reload: false
+  log_level: "INFO"
+  max_file_size: 10485760  # 10MB
+  
+  # Security
+  cors_origins: ["*"]
+  rate_limit: "10/minute"
+  
+  # Performance
+  max_workers: 4
+  timeout: 30
+  
+  # Authentication (optional)
+  secret_key: null
+  jwt_algorithm: "HS256"
+  access_token_expire_minutes: 30
+
+web:
+  title: "Emotion Detection AI"
+  theme: "light"
+  layout: "wide"
+  sidebar_state: "expanded"
+  
+  # UI Elements
+  show_sidebar: true
+  show_metrics: true
+  show_gradcam: true
+  show_history: true
+  
+  # File upload
+  max_upload_size: 5242880  # 5MB
+  allowed_extensions:
+    - "jpg"
+    - "jpeg"
+    - "png"
+    - "webp"
+
+logging:
+  level: "INFO"
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+  log_file: "logs/app.log"
+  max_file_size: 10485760  # 10MB
+  backup_count: 5
+  
+  # Console logging
+  console_level: "INFO"
+  file_level: "DEBUG"
+
+database:
+  url: "sqlite:///emotion_detection.db"
+  echo: false
+  pool_size: 5
+  max_overflow: 10

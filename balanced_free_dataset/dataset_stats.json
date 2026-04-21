@@ -1,0 +1,15 @@
+{
+  "total_images": 6584,
+  "per_emotion": {
+    "angry": 872,
+    "disgust": 1307,
+    "fear": 872,
+    "happy": 872,
+    "neutral": 872,
+    "sad": 872,
+    "surprise": 917
+  },
+  "balance_ratio": 1.4988532110091743,
+  "license": "100% Free (Based on existing FER2013 + Generated)",
+  "created": "2026-04-21 14:20:46"
+}
