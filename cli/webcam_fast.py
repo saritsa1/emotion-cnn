@@ -9,6 +9,7 @@ import os
 import time
 from pathlib import Path
 from collections import deque
+import mediapipe as mp
 
 # Add parent directory to path
 sys.path.append(str(Path(__file__).parent.parent))
@@ -25,10 +26,16 @@ class FastWebcamDetector:
         self.predictor = EmotionPredictor(model_path, self.config.__dict__)
         self.emotion_labels = self.config.emotion_labels
         
-        # Fast face detection
-        self.face_cascade = cv2.CascadeClassifier(
-            cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
-        )
+        # Fast face detection using MediaPipe
+        try:
+            from mediapipe.tasks import python
+            from mediapipe.tasks.python import vision
+            base_options = python.BaseOptions(model_asset_path='model/blaze_face_short_range.tflite')
+            options = vision.FaceDetectorOptions(base_options=base_options, min_detection_confidence=0.5)
+            self.face_detector = vision.FaceDetector.create_from_options(options)
+        except Exception as e:
+            print(f"❌ Failed to initialize MediaPipe: {str(e)}")
+            self.face_detector = None
         
         # Performance settings
         self.process_every_n_frames = 3  # Process every 3rd frame
@@ -43,18 +50,27 @@ class FastWebcamDetector:
         print(f"Processing every {self.process_every_n_frames} frames")
     
     def detect_faces_fast(self, frame):
-        """Fast face detection"""
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        """Fast face detection using MediaPipe Tasks API"""
+        faces = []
+        if not self.face_detector:
+            return faces
+            
+        rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
+        results = self.face_detector.detect(mp_image)
         
-        # Optimize face detection parameters for speed
-        faces = self.face_cascade.detectMultiScale(
-            gray,
-            scaleFactor=1.2,  # Faster than 1.1
-            minNeighbors=4,    # Faster than 5
-            minSize=(80, 80),  # Smaller minimum size
-            flags=cv2.CASCADE_SCALE_IMAGE
-        )
-        
+        if results.detections:
+            ih, iw, _ = frame.shape
+            for detection in results.detections:
+                bbox = detection.bounding_box
+                x, y, w, h = bbox.origin_x, bbox.origin_y, bbox.width, bbox.height
+                
+                x, y = max(0, x), max(0, y)
+                w, h = min(w, iw - x), min(h, ih - y)
+                
+                if w > 0 and h > 0:
+                    faces.append((x, y, w, h))
+                    
         return faces
     
     def process_frame_fast(self, frame):
@@ -81,16 +97,9 @@ class FastWebcamDetector:
                 x, y, w, h = faces[0]
                 face_roi = frame[y:y+h, x:x+w]
                 
-                # Save and predict
-                temp_path = f"temp_face_{int(time.time())}.jpg"
-                cv2.imwrite(temp_path, face_roi)
-                
-                result = self.predictor.predict(temp_path)
+                # Predict directly from memory (RAM) instead of saving to disk
+                result = self.predictor.predict_from_array(face_roi)
                 self.last_prediction = result
-                
-                # Clean up
-                if os.path.exists(temp_path):
-                    os.remove(temp_path)
                     
             except Exception as e:
                 print(f"Error: {str(e)}")

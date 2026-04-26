@@ -67,7 +67,15 @@ class EmotionPredictor:
             color_mode = 'grayscale'
         
         try:
-            img = load_img(image_path, target_size=target_size, color_mode=color_mode)
+            # Determine expected channels from model input shape if model is loaded
+            expected_channels = 3
+            if self.model is not None and len(self.model.input_shape) >= 4:
+                expected_channels = self.model.input_shape[-1]
+            elif color_mode == 'grayscale':
+                expected_channels = 1
+                
+            img = load_img(image_path, target_size=target_size, 
+                           color_mode='grayscale' if expected_channels == 1 else 'rgb')
             img_array = img_to_array(img)
             img_array = img_array / 255.0
             img_array = np.expand_dims(img_array, axis=0)
@@ -98,18 +106,92 @@ class EmotionPredictor:
         
         # Convert PIL to array and preprocess
         img_array = np.array(image)
-        if self.model_type == "cnn" and len(img_array.shape) == 3:
+        
+        # Determine expected channels from model input shape
+        expected_channels = 3
+        if len(self.model.input_shape) >= 4:
+            expected_channels = self.model.input_shape[-1]
+            
+        if expected_channels == 1 and len(img_array.shape) == 3:
             img_array = cv2.cvtColor(img_array, cv2.COLOR_RGB2GRAY)
+        elif expected_channels == 3 and len(img_array.shape) == 2:
+            img_array = cv2.cvtColor(img_array, cv2.COLOR_GRAY2RGB)
         
         # Resize and normalize
         img_resized = cv2.resize(img_array, target_size)
-        if self.model_type == "cnn" and len(img_resized.shape) == 2:
+        if expected_channels == 1 and len(img_resized.shape) == 2:
             img_resized = np.expand_dims(img_resized, axis=-1)
         
         img_normalized = img_resized.astype('float32') / 255.0
         img_batch = np.expand_dims(img_normalized, axis=0)
         
         # Make prediction
+        predictions = self.model.predict(img_batch, verbose=0)[0]
+        predicted_class = np.argmax(predictions)
+        confidence = predictions[predicted_class] * 100
+        predicted_emotion = self.emotion_labels[predicted_class]
+        
+        return {
+            'predicted_emotion': predicted_emotion,
+            'confidence': confidence,
+            'predicted_class': predicted_class,
+            'all_emotions': dict(zip(self.emotion_labels, predictions * 100)),
+            'model_type': self.model_type
+        }
+        
+    def predict_from_array(self, image_array: np.ndarray) -> Dict[str, Any]:
+        """
+        Predict emotion directly from a NumPy array (e.g. OpenCV cropped face).
+        Bypasses disk I/O entirely for real-time performance.
+        
+        Args:
+            image_array: OpenCV image array (BGR format by default)
+            
+        Returns:
+            Prediction results dictionary
+        """
+        if self.model is None:
+            self.load_model()
+            
+        if self.model_type == "transfer":
+            target_size = self.config.get('img_size_transfer', (96, 96))
+            color_mode = 'rgb'
+        else:
+            target_size = self.config.get('img_size_cnn', (48, 48))
+            color_mode = 'grayscale'
+            
+        # Determine expected channels from model input shape
+        expected_channels = 3
+        if len(self.model.input_shape) >= 4:
+            expected_channels = self.model.input_shape[-1]
+        
+        # Convert BGR to Grayscale or RGB
+        if expected_channels == 1:
+            if len(image_array.shape) == 3 and image_array.shape[2] == 3:
+                img = cv2.cvtColor(image_array, cv2.COLOR_BGR2GRAY)
+            else:
+                img = image_array
+            img = cv2.resize(img, target_size)
+            img = np.expand_dims(img, axis=-1)
+        else:
+            if len(image_array.shape) == 3 and image_array.shape[2] == 3:
+                img = cv2.cvtColor(image_array, cv2.COLOR_BGR2RGB)
+            elif len(image_array.shape) == 2 or (len(image_array.shape) == 3 and image_array.shape[2] == 1):
+                # If input is grayscale but model expects RGB
+                if len(image_array.shape) == 3:
+                    img = image_array[:,:,0]
+                else:
+                    img = image_array
+                img = cv2.cvtColor(img, cv2.COLOR_GRAY2RGB)
+            else:
+                img = image_array
+            img = cv2.resize(img, target_size)
+            
+        # Normalize and batch
+        img_normalized = img.astype('float32') / 255.0
+        img_batch = np.expand_dims(img_normalized, axis=0)
+        
+        # Predict
         predictions = self.model.predict(img_batch, verbose=0)[0]
         predicted_class = np.argmax(predictions)
         confidence = predictions[predicted_class] * 100

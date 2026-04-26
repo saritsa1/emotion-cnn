@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from typing import List, Dict, Any, Tuple
 import time
+import mediapipe as mp
 
 # Add parent directory to path
 sys.path.append(str(Path(__file__).parent.parent))
@@ -53,45 +54,23 @@ class RobustEmotionDetector:
         print(f"   🤖 Models: {len(self.ensemble.models)}")
         print(f"   👥 Face detectors: {len(self.face_detectors)}")
     
-    def _initialize_face_detectors(self) -> List[cv2.CascadeClassifier]:
-        """Initialize multiple face detectors for different conditions"""
-        detectors = []
-        
-        # Standard frontal face detector
+    def _initialize_face_detectors(self) -> Any:
+        """Initialize MediaPipe face detection for highly robust detection"""
         try:
-            frontal = cv2.CascadeClassifier(
-                cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
-            )
-            detectors.append(('frontal', frontal))
-            print("✅ Frontal face detector loaded")
-        except:
-            print("❌ Failed to load frontal face detector")
-        
-        # Profile face detector
-        try:
-            profile = cv2.CascadeClassifier(
-                cv2.data.haarcascades + 'haarcascade_profileface.xml'
-            )
-            detectors.append(('profile', profile))
-            print("✅ Profile face detector loaded")
-        except:
-            print("❌ Failed to load profile face detector")
-        
-        # Alternative face detector
-        try:
-            alt = cv2.CascadeClassifier(
-                cv2.data.haarcascades + 'haarcascade_alt.xml'
-            )
-            detectors.append(('alternative', alt))
-            print("✅ Alternative face detector loaded")
-        except:
-            print("❌ Failed to load alternative face detector")
-        
-        return detectors
+            from mediapipe.tasks import python
+            from mediapipe.tasks.python import vision
+            base_options = python.BaseOptions(model_asset_path='model/blaze_face_short_range.tflite')
+            options = vision.FaceDetectorOptions(base_options=base_options, min_detection_confidence=self.webcam_config.confidence_threshold)
+            detector = vision.FaceDetector.create_from_options(options)
+            print("✅ MediaPipe face detector initialized")
+            return detector
+        except Exception as e:
+            print(f"❌ Failed to initialize MediaPipe: {str(e)}")
+            return None
     
     def detect_faces_robust(self, frame: np.ndarray) -> List[Tuple[int, int, int, int, str]]:
         """
-        Detect faces using multiple methods
+        Detect faces using MediaPipe
         
         Args:
             frame: Input frame
@@ -100,75 +79,35 @@ class RobustEmotionDetector:
             List of (x, y, w, h, detector_type) tuples
         """
         faces = []
-        
+        if self.face_detectors is None:
+            return faces
+            
         # Apply lighting compensation
         compensated_frame = self.lighting_compensator.compensate(frame)
         
-        # Try each detector
-        for detector_name, detector in self.face_detectors:
-            try:
-                # Convert to grayscale for detection
-                gray = cv2.cvtColor(compensated_frame, cv2.COLOR_BGR2GRAY)
-                
-                # Detect faces with different parameters
-                detected_faces = detector.detectMultiScale(
-                    gray,
-                    scaleFactor=self.webcam_config.scale_factor,
-                    minNeighbors=self.webcam_config.min_neighbors,
-                    minSize=self.webcam_config.min_face_size,
-                    flags=cv2.CASCADE_SCALE_IMAGE
-                )
-                
-                # Add faces with detector type
-                for (x, y, w, h) in detected_faces:
-                    faces.append((x, y, w, h, detector_name))
-                
-            except Exception as e:
-                print(f"❌ {detector_name} detector failed: {str(e)}")
-                continue
+        # MediaPipe requires RGB images
+        rgb_frame = cv2.cvtColor(compensated_frame, cv2.COLOR_BGR2RGB)
         
-        # Remove overlapping faces
-        faces = self._remove_overlapping_faces(faces)
-        
-        return faces
-    
-    def _remove_overlapping_faces(self, faces: List[Tuple[int, int, int, int, str]]) -> List[Tuple[int, int, int, int, str]]:
-        """Remove overlapping face detections"""
-        if len(faces) <= 1:
-            return faces
-        
-        # Sort by area (largest first)
-        faces_sorted = sorted(faces, key=lambda f: f[2] * f[3], reverse=True)
-        non_overlapping = []
-        
-        for face in faces_sorted:
-            x, y, w, h, detector_type = face
-            face_area = w * h
+        try:
+            mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
+            results = self.face_detectors.detect(mp_image)
             
-            # Check overlap with existing faces
-            overlap = False
-            for existing in non_overlapping:
-                ex_x, ex_y, ex_w, ex_h, _ = existing
-                existing_area = ex_w * ex_h
-                
-                # Calculate intersection
-                x1 = max(x, ex_x)
-                y1 = max(y, ex_y)
-                x2 = min(x + w, ex_x + ex_w)
-                y2 = min(y + h, ex_y + ex_h)
-                
-                if x1 < x2 and y1 < y2:
-                    intersection_area = (x2 - x1) * (y2 - y1)
-                    overlap_ratio = intersection_area / min(face_area, existing_area)
+            if results.detections:
+                ih, iw, _ = frame.shape
+                for detection in results.detections:
+                    bbox = detection.bounding_box
+                    x, y, w, h = bbox.origin_x, bbox.origin_y, bbox.width, bbox.height
                     
-                    if overlap_ratio > 0.3:  # 30% overlap threshold
-                        overlap = True
-                        break
+                    # Ensure coordinates are within image bounds
+                    x, y = max(0, x), max(0, y)
+                    w, h = min(w, iw - x), min(h, ih - y)
+                    
+                    if w > 0 and h > 0:
+                        faces.append((x, y, w, h, 'mediapipe'))
+        except Exception as e:
+            print(f"❌ MediaPipe detection failed: {str(e)}")
             
-            if not overlap:
-                non_overlapping.append(face)
-        
-        return non_overlapping
+        return faces
     
     def predict_emotion_robust(self, face_roi: np.ndarray, 
                              pose_info: Dict[str, Any]) -> Dict[str, Any]:

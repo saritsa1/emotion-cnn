@@ -10,8 +10,8 @@ from pathlib import Path
 class ModelConfig:
     """Model configuration parameters"""
     # Dataset paths
-    train_dir: str = "dataset/train"
-    test_dir: str = "dataset/test"
+    train_dir: str = r"C:\Users\niluh\dataset_merged\train"
+    test_dir: str = r"C:\Users\niluh\dataset_merged\test"
     val_dir: Optional[str] = None
     
     # Model parameters
